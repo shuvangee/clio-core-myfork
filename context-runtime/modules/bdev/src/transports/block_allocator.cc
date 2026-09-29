@@ -41,8 +41,52 @@ bool WorkerBlockMap::AllocateBlock(int block_type, Block &block, size_t min_size
 
   for (auto it = list.begin(); it != list.end(); ++it) {
     if (it->size_ >= min_size) {
-      block = *it;
+      Block donor = *it;
       list.erase(it);
+      // issue #863: k1MB (the last category) is an open-ended catch-all --
+      // every freed block a byte over 1 MiB lands in the SAME bucket this
+      // first-fit scans, so a small request can match a freed block many
+      // times its size. Returning the donor whole (the old behavior) spends
+      // the entire oversized block on the request and never gives the
+      // unused tail back to any free list -- on a workload with widely
+      // varying blob sizes (e.g. DLIO-shaped datasets) this silently wastes
+      // the delta on every mismatched reuse, so remaining_space_ keeps
+      // shrinking even though the true aggregate free bytes would have
+      // covered the request, and ExtendBlob's re-place retry (core_runtime.cc)
+      // eventually exhausts all 3 attempts and destroys the blob's data
+      // ("blob data LOST") even on a generously over-provisioned tier.
+      // Split off the unused tail and return it to the free list, in its
+      // own right-sized bucket, instead of losing it.
+      //
+      // The boundary MUST be the 4 KiB-aligned size, not the raw min_size:
+      // every block already in this free list has an aligned size_ (Heap
+      // only ever hands out aligned footprints, and FreeBlocks() re-aligns
+      // on the way back in), and returning fewer bytes here means the
+      // eventual free of THIS block re-aligns min_size back UP past where
+      // the leftover below starts -- reclaiming bytes the leftover already
+      // owns. Two blocks would then alias the same physical range, which is
+      // exactly what caused new WriteBlocksCpu/ReadData short-I/O failures
+      // (distinct from and worse than #863) the first time this was tried
+      // without the alignment. block.size_ itself stays min_size (unaligned)
+      // -- the same "logical size the caller reads/writes" convention the
+      // Heap-allocation path below already uses -- since freeing it
+      // re-derives the same aligned footprint from that value.
+      block = donor;
+      constexpr clio::run::u64 kAllocAlignment = 4096;
+      clio::run::u64 aligned_min_size =
+          ((min_size + kAllocAlignment - 1) / kAllocAlignment) * kAllocAlignment;
+      if (donor.size_ > aligned_min_size) {
+        Block leftover;
+        leftover.offset_ = donor.offset_ + aligned_min_size;
+        leftover.size_ = donor.size_ - aligned_min_size;
+        block.size_ = min_size;
+        int leftover_type = GlobalBlockMap::FindBlockType(leftover.size_);
+        if (leftover_type == -1) {
+          leftover_type = static_cast<int>(BlockSizeCategory::kMaxCategories) - 1;
+        }
+        leftover.block_type_ = static_cast<clio::run::u32>(leftover_type);
+        blocks_[leftover_type].push_back(leftover);
+      }
       return true;
     }
   }

@@ -20,6 +20,21 @@ install(TARGETS clio_cte_bench
   RUNTIME DESTINATION bin
 )
 
+# DLIO-style prefetch benchmark (Benchmark 2, semester research 2026-09-28):
+# ported onto gpu-vector-rewrite to verify the fix for the #863 ReorganizeBlob
+# data-loss finding (Q-001).
+add_executable(clio_dlio_prefetch_bench
+  clio_dlio_prefetch_bench.cc
+)
+target_link_libraries(clio_dlio_prefetch_bench
+  clio::cte::core_client
+  clio::run::cxx
+)
+target_compile_features(clio_dlio_prefetch_bench PRIVATE cxx_std_17)
+install(TARGETS clio_dlio_prefetch_bench
+  RUNTIME DESTINATION bin
+)
+
 # Create clio_cte_semantic_bench executable — ingests N keyword blobs under a
 # single tag, then runs one broadcast SemanticSearch over them.
 # Vector-shaped stress: the CTE driven the way the gpu_vector adapter's host
