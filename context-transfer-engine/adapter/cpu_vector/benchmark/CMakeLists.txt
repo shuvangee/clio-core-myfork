@@ -21,7 +21,10 @@ target_link_libraries(clio_kmeans_cpu_bench ${CPU_VECTOR_BENCH_LIBS})
 add_executable(clio_kmeans_cpu_ref
     ${CMAKE_CURRENT_SOURCE_DIR}/../../gpu_vector/agent_eval/tasks/kmeans/ref.cc)
 
-install(TARGETS clio_kmeans_cpu_bench clio_kmeans_cpu_ref
+add_executable(clio_linreg_cpu_bench linreg/clio_linreg_cpu_bench.cc)
+target_link_libraries(clio_linreg_cpu_bench ${CPU_VECTOR_BENCH_LIBS})
+
+install(TARGETS clio_kmeans_cpu_bench clio_kmeans_cpu_ref clio_linreg_cpu_bench
         RUNTIME DESTINATION bin)
 
 if(CLIO_CORE_ENABLE_TESTS)
