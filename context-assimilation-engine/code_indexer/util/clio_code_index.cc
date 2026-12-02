@@ -101,6 +101,7 @@ struct Args {
   size_t tp_tags = 3;
   double tp_threshold = 6.0;
   double tp_prefilter = 0.0;   // two-phase: BM25 blob pre-filter fraction (0=off)
+  bool tp_no_model = false;    // two-phase: no model at all; keep every blob that passes the prefilter
   bool tp_extract = false;     // two-phase: extract relevant parts, no 0-10 gate
   bool show_blobs = false;
 };
@@ -156,6 +157,7 @@ void Usage() {
          "  --tp-threshold T       blob kept when model score >= T (default 6)\n"
          "  --tp-prefilter F       send only the best blobs by blob-BM25 (up to fraction F of\n"
          "                         candidate chars) to the model; 0 = all (default)\n"
+         "  --tp-no-model 0|1      1 = no model: keep whole every blob that passes --tp-prefilter\n"
          "  --tp-extract 0|1       1 = model copies the relevant lines of each blob\n"
          "                         instead of scoring it 0-10 (no gate)\n"
          "  --show-blobs           also print the text of kept blobs\n"
@@ -211,6 +213,7 @@ bool ParseArgs(int argc, char **argv, Args *a) {
     else if (k == "--tp-tags") a->tp_tags = std::strtoul(v, nullptr, 10);
     else if (k == "--tp-threshold") a->tp_threshold = std::atof(v);
     else if (k == "--tp-prefilter") a->tp_prefilter = std::atof(v);
+    else if (k == "--tp-no-model") a->tp_no_model = std::atoi(v) != 0;
     else if (k == "--tp-extract") a->tp_extract = std::atoi(v) != 0;
     else if (k == "--verify-model") a->verify_model = v;
     else if (k == "--focus-model") a->focus_model = v;
@@ -479,7 +482,10 @@ int main(int argc, char **argv) {
   TwoPhaseConfig tpc;
   if (!a.tp_model.empty()) {
     blob_judge = MakeBlobJudgeFromLlm(llm_for(a.tp_model, 8));
-    if (a.tp_extract) {
+    if (a.tp_no_model) {
+      // Prefilter-only: every blob the BM25 prefilter lets through is kept whole.
+      blob_judge = [](const std::string &, const SourceFile &, const CodeChunk &) { return 10.0; };
+    } else if (a.tp_extract) {
       blob_extract = MakeBlobExtractorFromLlm(llm_for(a.tp_model, 1024));
     }
     tpc.top_tags = a.tp_tags;
